@@ -163,18 +163,86 @@ function preventDefaults(e) {
 // ============================================================================
 
 /**
+ * Compress Image
+ * 
+ * Compresses images to reduce file size before sending to API
+ * This helps with:
+ * - Faster uploads
+ * - Lower API costs
+ * - Preventing timeout issues
+ * 
+ * @param {File} file - Original image file
+ * @param {number} maxWidth - Maximum width in pixels (default: 1920)
+ * @param {number} maxHeight - Maximum height in pixels (default: 1920)
+ * @param {number} quality - JPEG quality 0-1 (default: 0.8)
+ * @returns {Promise<string>} Base64 encoded compressed image
+ */
+function compressImage(file, maxWidth = 1920, maxHeight = 1920, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        
+        reader.onload = (event) => {
+            const img = new Image();
+            
+            img.onload = () => {
+                // Calculate new dimensions while maintaining aspect ratio
+                let width = img.width;
+                let height = img.height;
+                
+                if (width > maxWidth || height > maxHeight) {
+                    if (width > height) {
+                        height = (height * maxWidth) / width;
+                        width = maxWidth;
+                    } else {
+                        width = (width * maxHeight) / height;
+                        height = maxHeight;
+                    }
+                }
+                
+                // Create canvas to resize and compress
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                
+                // Convert to base64 with compression
+                // Use JPEG format for better compression
+                const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
+                resolve(compressedBase64);
+            };
+            
+            img.onerror = () => {
+                reject(new Error('Failed to load image for compression'));
+            };
+            
+            // Load the image
+            img.src = event.target.result;
+        };
+        
+        reader.onerror = () => {
+            reject(new Error('Failed to read file'));
+        };
+        
+        reader.readAsDataURL(file);
+    });
+}
+
+/**
  * Handle Image Upload
  * 
  * This function processes an uploaded image file:
  * 1. Validates the file (type, size)
- * 2. Converts it to base64 format (required for API)
- * 3. Displays a preview
- * 4. Enables submit button when both images are ready
+ * 2. Compresses the image to reduce size
+ * 3. Converts it to base64 format (required for API)
+ * 4. Displays a preview
+ * 5. Enables submit button when both images are ready
  * 
  * @param {File} file - The image file from user's device
  * @param {string} hand - 'left' or 'right'
  */
-function handleImageUpload(file, hand) {
+async function handleImageUpload(file, hand) {
     // Validate file exists
     if (!file) {
         return;
@@ -188,52 +256,54 @@ function handleImageUpload(file, hand) {
         return;
     }
     
-    // Validate file size (5MB limit)
-    // Large files increase API costs and slow down processing
-    const maxSize = 5 * 1024 * 1024; // 5MB in bytes
+    // Validate file size (10MB limit before compression)
+    // We'll compress it, but still need a reasonable limit
+    const maxSize = 10 * 1024 * 1024; // 10MB in bytes
     if (file.size > maxSize) {
-        showError('Image is too large. Please use an image smaller than 5MB.');
+        showError('Image is too large. Please use an image smaller than 10MB.');
         return;
     }
     
-    // Use FileReader to convert image to base64
-    // FileReader is a browser API for reading file contents
-    const reader = new FileReader();
-    
-    /**
-     * FileReader.onload event fires when file reading is complete
-     * The result contains the file data as a data URL (base64 encoded)
-     * 
-     * Data URL format: "data:image/jpeg;base64,/9j/4AAQSkZJRg..."
-     * This is what we send to the API
-     */
-    reader.onload = (event) => {
-        const base64Data = event.target.result;
+    try {
+        // Show loading indicator for this specific upload
+        const previewContainer = hand === 'left' ? leftHandPreview : rightHandPreview;
+        previewContainer.innerHTML = '<p class="text-purple-300">Processing image...</p>';
+        previewContainer.classList.remove('hidden');
+        
+        // Compress the image before converting to base64
+        // This reduces payload size and prevents API issues
+        const compressedBase64 = await compressImage(file);
+        
+        // Log compression results for debugging
+        const originalSize = Math.round(file.size / 1024);
+        const compressedSize = Math.round(compressedBase64.length / 1024);
+        console.log(`${hand} hand: ${originalSize}KB -> ${compressedSize}KB (compressed)`);
         
         // Store base64 data for API call
         if (hand === 'left') {
-            leftHandBase64 = base64Data;
-            displayImagePreview(leftHandImage, leftHandPreview, base64Data);
+            leftHandBase64 = compressedBase64;
+            displayImagePreview(leftHandImage, leftHandPreview, compressedBase64);
         } else {
-            rightHandBase64 = base64Data;
-            displayImagePreview(rightHandImage, rightHandPreview, base64Data);
+            rightHandBase64 = compressedBase64;
+            displayImagePreview(rightHandImage, rightHandPreview, compressedBase64);
         }
         
         // Enable submit button if both images are ready
         checkSubmitButton();
-    };
-    
-    /**
-     * FileReader.onerror handles errors during file reading
-     * This is important for user experience
-     */
-    reader.onerror = () => {
-        showError('Error reading image file. Please try again.');
-    };
-    
-    // Start reading the file as a data URL (base64)
-    // This is asynchronous - onload fires when done
-    reader.readAsDataURL(file);
+    } catch (error) {
+        console.error(`Error processing ${hand} hand image:`, error);
+        showError(`Error processing image: ${error.message}. Please try a different image.`);
+        
+        // Hide the preview on error
+        if (hand === 'left') {
+            leftHandPreview.classList.add('hidden');
+            leftHandBase64 = null;
+        } else {
+            rightHandPreview.classList.add('hidden');
+            rightHandBase64 = null;
+        }
+        checkSubmitButton();
+    }
 }
 
 /**
@@ -328,7 +398,9 @@ async function handleSubmit() {
         
     } catch (error) {
         // Handle any errors that occurred
-        showError(error.message || 'Failed to get reading. Please try again.');
+        console.error('Error in handleSubmit:', error);
+        const errorMessage = error.message || 'Failed to get reading. Please try again.';
+        showError(errorMessage);
     } finally {
         // Always hide loading state, even if there was an error
         setLoadingState(false);
@@ -350,30 +422,61 @@ async function handleSubmit() {
  * @returns {Promise<Object>} The reading data from API
  */
 async function fetchReading(leftHandBase64, rightHandBase64) {
-    // Make POST request to our API endpoint
-    const response = await fetch('/api/reading', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json', // Tell server we're sending JSON
-        },
-        body: JSON.stringify({
-            leftHand: leftHandBase64,
-            rightHand: rightHandBase64
-        })
-    });
-    
-    // Parse JSON response
-    // response.json() also returns a Promise, so we await it
-    const data = await response.json();
-    
-    // Check if request was successful (status 200-299)
-    // If not, throw an error with the error message from server
-    if (!response.ok) {
-        throw new Error(data.message || data.error || 'API request failed');
+    try {
+        // Log image sizes for debugging (base64 is ~33% larger than binary)
+        const leftSize = Math.round(leftHandBase64.length / 1024); // KB
+        const rightSize = Math.round(rightHandBase64.length / 1024); // KB
+        console.log(`Sending images - Left: ${leftSize}KB, Right: ${rightSize}KB`);
+        
+        // Make POST request to our API endpoint
+        const response = await fetch('/api/reading', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json', // Tell server we're sending JSON
+            },
+            body: JSON.stringify({
+                leftHand: leftHandBase64,
+                rightHand: rightHandBase64
+            })
+        });
+        
+        // Check if request was successful before parsing JSON
+        // This helps catch network errors and HTTP errors separately
+        if (!response.ok) {
+            // Try to parse error response
+            let errorData;
+            try {
+                errorData = await response.json();
+            } catch (e) {
+                // If JSON parsing fails, use status text
+                throw new Error(`Server error (${response.status}): ${response.statusText}`);
+            }
+            throw new Error(errorData.message || errorData.error || `API request failed with status ${response.status}`);
+        }
+        
+        // Parse JSON response
+        // response.json() also returns a Promise, so we await it
+        const data = await response.json();
+        
+        // Validate response structure
+        if (!data || !data.reading) {
+            throw new Error('Invalid response format from server');
+        }
+        
+        // Return the reading data
+        return data.reading;
+    } catch (error) {
+        // Enhanced error logging for debugging
+        console.error('Error fetching reading:', error);
+        
+        // Re-throw with more context if it's a network error
+        if (error instanceof TypeError && error.message.includes('fetch')) {
+            throw new Error('Network error: Could not connect to server. Please check your connection and try again.');
+        }
+        
+        // Re-throw the error so it can be handled by the caller
+        throw error;
     }
-    
-    // Return the reading data
-    return data.reading;
 }
 
 // ============================================================================

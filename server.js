@@ -37,6 +37,13 @@ const app = express();
 // Environment variables allow configuration without changing code
 const PORT = process.env.PORT || 3000;
 
+// Log server initialization
+console.log('\n' + '='.repeat(60));
+console.log('🚀 INITIALIZING PALM READING SAAS SERVER');
+console.log('='.repeat(60));
+console.log(`📝 Port: ${PORT}`);
+console.log(`📁 Public directory: ${path.join(__dirname, 'public')}`);
+
 // ============================================================================
 // MIDDLEWARE CONFIGURATION
 // ============================================================================
@@ -51,6 +58,11 @@ const PORT = process.env.PORT || 3000;
  * 
  * In production, you'd want to restrict this to your actual domain
  */
+// Log CORS configuration
+console.log('\n📡 CONFIGURING MIDDLEWARE');
+console.log('   ✓ CORS: Enabled (allowing all origins for development)');
+console.log('   ⚠️  Note: In production, restrict to your domain for security');
+
 app.use(cors({
   origin: '*', // Allow all origins (for development)
   // In production, use: origin: 'https://yourdomain.com'
@@ -64,6 +76,7 @@ app.use(cors({
  * Express needs middleware to parse JSON request bodies
  * This allows us to read data sent from the frontend
  */
+console.log('   ✓ Body Parser: JSON parsing enabled (10MB limit for images)');
 app.use(express.json({ limit: '10mb' })); // Limit to 10MB for image data
 
 /**
@@ -73,6 +86,7 @@ app.use(express.json({ limit: '10mb' })); // Limit to 10MB for image data
  * This means files in /public can be accessed directly via URL
  * Example: /index.html serves public/index.html
  */
+console.log('   ✓ Static Files: Serving from /public directory');
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ============================================================================
@@ -95,6 +109,12 @@ app.use(express.static(path.join(__dirname, 'public')));
  * Trade-off: In-memory storage is simple but resets on server restart
  * For production with multiple servers, use Redis or a database
  */
+// Log rate limiting configuration
+console.log('\n🛡️  CONFIGURING RATE LIMITING');
+console.log(`   ✓ Rate limit: ${RATE_LIMIT_MAX_REQUESTS} request(s) per ${RATE_LIMIT_WINDOW / 1000} second(s)`);
+console.log('   ✓ Storage: In-memory (resets on server restart)');
+console.log('   ⚠️  Note: For production with multiple servers, use Redis');
+
 const rateLimitStore = new Map(); // Store: IP -> [timestamp1, timestamp2, ...]
 const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute in milliseconds
 const RATE_LIMIT_MAX_REQUESTS = 1; // Max requests per window
@@ -109,24 +129,37 @@ function rateLimiter(req, res, next) {
   const clientIP = req.ip || req.connection.remoteAddress;
   const now = Date.now();
   
+  console.log(`\n🛡️  RATE LIMITING CHECK`);
+  console.log(`   📍 Client IP: ${clientIP}`);
+  
   // Get existing requests for this IP
   let requests = rateLimitStore.get(clientIP) || [];
+  console.log(`   📊 Previous requests from this IP: ${requests.length}`);
   
   // Remove requests older than the time window (cleanup)
+  const beforeCleanup = requests.length;
   requests = requests.filter(timestamp => now - timestamp < RATE_LIMIT_WINDOW);
+  const afterCleanup = requests.length;
+  
+  if (beforeCleanup !== afterCleanup) {
+    console.log(`   🧹 Cleaned up ${beforeCleanup - afterCleanup} old request(s)`);
+  }
   
   // Check if limit exceeded
   if (requests.length >= RATE_LIMIT_MAX_REQUESTS) {
+    const retryAfter = Math.ceil((requests[0] + RATE_LIMIT_WINDOW - now) / 1000);
+    console.log(`   ❌ Rate limit EXCEEDED! Must wait ${retryAfter} second(s)`);
     return res.status(429).json({
       error: 'Rate limit exceeded',
       message: 'Please wait a minute before requesting another reading.',
-      retryAfter: Math.ceil((requests[0] + RATE_LIMIT_WINDOW - now) / 1000)
+      retryAfter: retryAfter
     });
   }
   
   // Add current request timestamp
   requests.push(now);
   rateLimitStore.set(clientIP, requests);
+  console.log(`   ✅ Rate limit OK - Request allowed (${requests.length}/${RATE_LIMIT_MAX_REQUESTS} in window)`);
   
   // Continue to next middleware/route handler
   next();
@@ -147,18 +180,28 @@ function rateLimiter(req, res, next) {
  * - Different environments (dev/prod) can use different keys
  * - .env file is in .gitignore, so keys aren't committed to git
  */
+console.log('\n🤖 CONFIGURING OPENAI CLIENT');
+
 if (!process.env.OPENAI_API_KEY) {
-  console.error('ERROR: OPENAI_API_KEY environment variable is not set!');
-  console.error('Please create a .env file with your OpenAI API key.');
+  console.error('❌ ERROR: OPENAI_API_KEY environment variable is not set!');
+  console.error('   Please create a .env file with your OpenAI API key.');
+  console.error('   Get your key from: https://platform.openai.com/api-keys');
   process.exit(1); // Exit if no API key (server can't work without it)
 }
 
+console.log('   ✓ API Key: Found (hidden for security)');
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY
 });
 
 // Get model from environment or default to cheaper option
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+console.log(`   ✓ Model: ${OPENAI_MODEL}`);
+if (OPENAI_MODEL === 'gpt-4o-mini') {
+  console.log('   💰 Cost: ~$0.001 per image (cost-effective)');
+} else {
+  console.log('   💰 Cost: ~$0.01-0.03 per image (more accurate)');
+}
 
 // ============================================================================
 // HELPER FUNCTIONS
@@ -174,37 +217,61 @@ const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
  * 3. Images aren't too large (to control API costs)
  */
 function validateRequest(req, res, next) {
+  console.log('\n✅ VALIDATING REQUEST');
+  
   const { leftHand, rightHand } = req.body;
   
   // Check if both images are provided
+  console.log('   Step 1: Checking if images are provided...');
   if (!leftHand || !rightHand) {
+    console.log('   ❌ Validation FAILED: Missing images');
     return res.status(400).json({
       error: 'Missing images',
       message: 'Please provide both left and right hand images.'
     });
   }
+  console.log('   ✓ Both images present in request body');
   
   // Validate base64 format (basic check)
   // Base64 strings should start with "data:image/..." or be valid base64
+  console.log('   Step 2: Validating image format (base64)...');
   const base64Regex = /^data:image\/(jpeg|jpg|png|webp);base64,/;
-  if (!base64Regex.test(leftHand) || !base64Regex.test(rightHand)) {
+  const leftFormat = base64Regex.test(leftHand);
+  const rightFormat = base64Regex.test(rightHand);
+  
+  if (!leftFormat || !rightFormat) {
+    console.log(`   ❌ Validation FAILED: Invalid format (left: ${leftFormat}, right: ${rightFormat})`);
     return res.status(400).json({
       error: 'Invalid image format',
       message: 'Images must be in JPEG, PNG, or WebP format.'
     });
   }
   
+  // Extract image type from base64 string
+  const leftType = leftHand.match(/^data:image\/(\w+);base64,/)?.[1] || 'unknown';
+  const rightType = rightHand.match(/^data:image\/(\w+);base64,/)?.[1] || 'unknown';
+  console.log(`   ✓ Format valid - Left: ${leftType}, Right: ${rightType}`);
+  
   // Check image size (base64 is ~33% larger than binary)
   // Limit to ~5MB per image to control API costs
+  console.log('   Step 3: Checking image sizes...');
   const maxSize = 5 * 1024 * 1024; // 5MB in bytes
+  const leftSize = Math.round(leftHand.length / 1024); // KB
+  const rightSize = Math.round(rightHand.length / 1024); // KB
+  
+  console.log(`   📏 Left hand: ${leftSize}KB, Right hand: ${rightSize}KB`);
+  
   if (leftHand.length > maxSize || rightHand.length > maxSize) {
+    console.log(`   ❌ Validation FAILED: Image too large (max: ${maxSize / 1024 / 1024}MB)`);
     return res.status(400).json({
       error: 'Image too large',
       message: 'Each image must be less than 5MB. Please compress your images.'
     });
   }
+  console.log('   ✓ Image sizes within limit');
   
   // All validation passed, continue to next handler
+  console.log('   ✅ All validation checks passed!');
   next();
 }
 
@@ -224,6 +291,9 @@ function validateRequest(req, res, next) {
  */
 async function callChatGPT(leftHandImage, rightHandImage) {
   try {
+    console.log('\n🤖 CALLING OPENAI CHATGPT API');
+    console.log('   📝 Preparing prompt for palmistry analysis...');
+    
     // Construct the prompt for palmistry analysis
     // Prompt engineering is crucial - better prompts = better results
     const prompt = `You are an expert palm reader. Analyze the provided images of the left and right hands.
@@ -242,6 +312,16 @@ Please provide a detailed palmistry reading in the following structured format:
 
 Please be mystical yet professional in your tone. Provide specific observations about the palm lines, mounts, and shapes you can see in the images. Format your response clearly with the five sections above.`;
 
+    console.log(`   ✓ Prompt prepared (${prompt.length} characters)`);
+    console.log(`   📤 Sending request to OpenAI API...`);
+    console.log(`   📊 Request details:`);
+    console.log(`      - Model: ${OPENAI_MODEL}`);
+    console.log(`      - Images: 2 (left + right hand)`);
+    console.log(`      - Max tokens: 2000`);
+    console.log(`      - Temperature: 0.7`);
+    
+    const requestStartTime = Date.now();
+    
     // Call OpenAI Vision API
     // The Vision API can analyze images along with text prompts
     const response = await openai.chat.completions.create({
@@ -275,17 +355,56 @@ Please be mystical yet professional in your tone. Provide specific observations 
       temperature: 0.7 // Creativity level (0-1, lower = more focused)
     });
 
+    const requestDuration = Date.now() - requestStartTime;
+    console.log(`   ✅ API Response received (${requestDuration}ms)`);
+    
     // Extract the reading text from the response
     const readingText = response.choices[0].message.content;
-
+    const readingLength = readingText.length;
+    const tokenUsage = response.usage;
+    
+    console.log(`   📊 Response statistics:`);
+    console.log(`      - Response length: ${readingLength} characters`);
+    if (tokenUsage) {
+      console.log(`      - Tokens used: ${tokenUsage.total_tokens} (prompt: ${tokenUsage.prompt_tokens}, completion: ${tokenUsage.completion_tokens})`);
+      if (OPENAI_MODEL === 'gpt-4o-mini') {
+        const estimatedCost = (tokenUsage.total_tokens / 1000) * 0.00015; // Approximate cost
+        console.log(`      - Estimated cost: ~$${estimatedCost.toFixed(6)}`);
+      }
+    }
+    
+    console.log(`   🔍 Parsing response into structured format...`);
+    
     // Parse the structured response into categories
     // The AI should return text with our requested sections
     const parsedReading = parseReadingResponse(readingText);
+    
+    // Log parsing results
+    const sectionsFound = Object.values(parsedReading).filter(s => s && s.trim()).length;
+    console.log(`   ✓ Parsing complete: ${sectionsFound}/5 sections extracted`);
+    Object.keys(parsedReading).forEach(key => {
+      if (parsedReading[key] && parsedReading[key].trim()) {
+        console.log(`      - ${key}: ${parsedReading[key].length} characters`);
+      }
+    });
 
     return parsedReading;
   } catch (error) {
     // Handle different types of errors
-    console.error('OpenAI API Error:', error);
+    console.error('\n❌ OPENAI API ERROR');
+    console.error('   Error type:', error.constructor.name);
+    console.error('   Error message:', error.message);
+    console.error('   Error details:', {
+      status: error.status,
+      statusText: error.statusText,
+      code: error.code,
+      response: error.response ? 'Present' : 'Not present'
+    });
+    
+    if (error.response) {
+      console.error('   Response status:', error.response.status);
+      console.error('   Response data:', JSON.stringify(error.response.data, null, 2));
+    }
     
     if (error.status === 401) {
       throw new Error('Invalid API key. Please check your OPENAI_API_KEY.');
@@ -293,8 +412,10 @@ Please be mystical yet professional in your tone. Provide specific observations 
       throw new Error('API rate limit exceeded. Please try again later.');
     } else if (error.status === 500) {
       throw new Error('OpenAI service error. Please try again later.');
+    } else if (error.message && error.message.includes('image')) {
+      throw new Error('Image format error. Please ensure images are valid JPEG, PNG, or WebP files.');
     } else {
-      throw new Error(`API error: ${error.message}`);
+      throw new Error(`API error: ${error.message || 'Unknown error occurred'}`);
     }
   }
 }
@@ -386,6 +507,7 @@ function parseReadingResponse(text) {
    * Find all section boundaries in the text
    * This creates an array of {section, index} pairs sorted by position
    */
+  console.log(`   🔍 Searching for section headers in response...`);
   const sectionBoundaries = [];
   
   sections.forEach(section => {
@@ -400,6 +522,7 @@ function parseReadingResponse(text) {
           index: index,
           matchLength: match[0].length
         });
+        console.log(`      ✓ Found "${section.key}" section at position ${index}`);
         break; // Use first matching pattern
       }
     }
@@ -407,6 +530,7 @@ function parseReadingResponse(text) {
 
   // Sort boundaries by position in text (top to bottom)
   sectionBoundaries.sort((a, b) => a.index - b.index);
+  console.log(`   📊 Found ${sectionBoundaries.length} section(s) in response`);
 
   /**
    * Extract content for each section
@@ -439,6 +563,9 @@ function parseReadingResponse(text) {
     
     if (content) {
       reading[section.key] = content;
+      console.log(`      ✓ Extracted "${section.key}": ${content.length} characters`);
+    } else {
+      console.log(`      ⚠️  Section "${section.key}" found but empty`);
     }
   }
 
@@ -483,7 +610,13 @@ function handleError(error, res) {
  * Not required for functionality, but good practice
  */
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', message: 'Palm Reading API is running' });
+  console.log(`\n💚 Health check requested from ${req.ip || req.connection.remoteAddress}`);
+  res.json({ 
+    status: 'ok', 
+    message: 'Palm Reading API is running',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime()
+  });
 });
 
 /**
@@ -499,20 +632,49 @@ app.get('/api/health', (req, res) => {
  * Client -> Rate Limiter -> Validator -> ChatGPT -> Response
  */
 app.post('/api/reading', rateLimiter, validateRequest, async (req, res) => {
+  const requestStartTime = Date.now();
+  
   try {
+    console.log('\n' + '='.repeat(60));
+    console.log('📥 NEW READING REQUEST RECEIVED');
+    console.log('='.repeat(60));
+    console.log(`   🕐 Timestamp: ${new Date().toISOString()}`);
+    console.log(`   📍 IP Address: ${req.ip || req.connection.remoteAddress}`);
+    console.log(`   📦 Request body size: ${Math.round(JSON.stringify(req.body).length / 1024)}KB`);
+    
     const { leftHand, rightHand } = req.body;
+    
+    // Log request info for debugging (without logging full base64 data)
+    console.log(`   📸 Images received:`);
+    console.log(`      - Left hand: ${Math.round(leftHand.length / 1024)}KB`);
+    console.log(`      - Right hand: ${Math.round(rightHand.length / 1024)}KB`);
+    console.log(`      - Total payload: ${Math.round((leftHand.length + rightHand.length) / 1024)}KB`);
     
     // Call ChatGPT API for palm reading analysis
     // This is async, so we use await to wait for the result
     const reading = await callChatGPT(leftHand, rightHand);
+    
+    const totalDuration = Date.now() - requestStartTime;
+    console.log(`\n✅ REQUEST COMPLETED SUCCESSFULLY`);
+    console.log(`   ⏱️  Total processing time: ${totalDuration}ms`);
+    console.log(`   📤 Sending response to client...`);
     
     // Return successful response with reading
     res.json({
       success: true,
       reading: reading
     });
+    
+    console.log(`   ✓ Response sent successfully`);
+    console.log('='.repeat(60) + '\n');
   } catch (error) {
+    const totalDuration = Date.now() - requestStartTime;
+    
     // Handle errors gracefully
+    console.error(`\n❌ REQUEST FAILED (after ${totalDuration}ms)`);
+    console.error('   Error in /api/reading endpoint:', error.message);
+    console.error('='.repeat(60) + '\n');
+    
     handleError(error, res);
   }
 });
@@ -540,10 +702,20 @@ app.get('*', (req, res) => {
  * - API: http://localhost:3000/api/reading
  */
 app.listen(PORT, () => {
-  console.log(`\n🔮 Palm Reading SaaS Server Running!`);
+  console.log('\n' + '='.repeat(60));
+  console.log('🎉 SERVER STARTED SUCCESSFULLY!');
+  console.log('='.repeat(60));
   console.log(`📍 Frontend: http://localhost:${PORT}`);
-  console.log(`🔌 API: http://localhost:${PORT}/api/reading`);
-  console.log(`🤖 Model: ${OPENAI_MODEL}`);
-  console.log(`\nPress Ctrl+C to stop the server\n`);
+  console.log(`🔌 API Endpoint: http://localhost:${PORT}/api/reading`);
+  console.log(`💚 Health Check: http://localhost:${PORT}/api/health`);
+  console.log(`🤖 OpenAI Model: ${OPENAI_MODEL}`);
+  console.log(`🕐 Started at: ${new Date().toISOString()}`);
+  console.log('='.repeat(60));
+  console.log('\n📚 LEARNING TIPS:');
+  console.log('   - Watch the console logs to see the request flow');
+  console.log('   - Each request shows: validation → API call → parsing → response');
+  console.log('   - Rate limiting logs show IP tracking and cleanup');
+  console.log('   - API logs show token usage and estimated costs');
+  console.log('\n💡 Press Ctrl+C to stop the server\n');
 });
 
