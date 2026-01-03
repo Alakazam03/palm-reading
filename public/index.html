@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔮 Mystical Palm Reading - Discover Your Destiny</title>
+    <meta name="description" content="Upload photos of your left and right hands to receive a detailed palmistry reading powered by AI">
+    
+    <!-- Tailwind CSS via CDN for easy setup -->
+    <!-- In production, you might want to use a build process for smaller bundle size -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="mystical-bg min-h-screen">
+    <!-- 
+        ========================================================================
+        HERO SECTION
+        ========================================================================
+        The hero section creates an engaging first impression
+        Uses mystical theme with stars and elegant typography
+    -->
+    <div class="container mx-auto px-4 py-8">
+        <header class="text-center mb-12">
+            <h1 class="text-5xl md:text-6xl font-bold mb-4 mystical-title">
+                🔮 Mystical Palm Reading
+            </h1>
+            <p class="text-xl md:text-2xl text-purple-200 mb-2">
+                Discover Your Destiny Through the Lines of Your Hands
+            </p>
+            <p class="text-purple-300">
+                Upload photos of both hands to receive an AI-powered palmistry reading
+            </p>
+        </header>
+
+        <!-- 
+            ====================================================================
+            MAIN UPLOAD SECTION
+            ====================================================================
+            This section contains the image upload interface
+            Users can upload left and right hand photos
+        -->
+        <main class="max-w-4xl mx-auto">
+            <!-- Upload Form -->
+            <div id="upload-section" class="mystical-card mb-8">
+                <h2 class="text-3xl font-semibold mb-6 text-center">Upload Your Hands</h2>
+                
+                <div class="grid md:grid-cols-2 gap-6 mb-6">
+                    <!-- Left Hand Upload -->
+                    <div class="upload-area" id="left-hand-area">
+                        <label for="left-hand-input" class="upload-label">
+                            <div class="upload-content">
+                                <svg class="w-16 h-16 mb-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                                </svg>
+                                <p class="text-lg font-medium mb-2">Left Hand</p>
+                                <p class="text-sm text-purple-300">Click or drag to upload</p>
+                            </div>
+                        </label>
+                        <input 
+                            type="file" 
+                            id="left-hand-input" 
+                            accept="image/jpeg,image/jpg,image/png,image/webp"
+                            class="hidden"
+                        >
+                        <div id="left-hand-preview" class="hidden mt-4">
+                            <img id="left-hand-image" class="uploaded-image" alt="Left hand preview">
+                            <button 
+                                type="button" 
+                                onclick="removeImage('left')" 
+                                class="remove-btn"
+                            >
+                                Remove
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Right Hand Upload -->
+                    <div class="upload-area" id="right-hand-area">
+                        <label for="right-hand-input" class="upload-label">
+                            <div class="upload-content">
+                                <svg class="w-16 h-16 mb-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                                </svg>
+                                <p class="text-lg font-medium mb-2">Right Hand</p>
+                                <p class="text-sm text-purple-300">Click or drag to upload</p>
+                            </div>
+                        </label>
+                        <input 
+                            type="file" 
+                            id="right-hand-input" 
+                            accept="image/jpeg,image/jpg,image/png,image/webp"
+                            class="hidden"
+                        >
+                        <div id="right-hand-preview" class="hidden mt-4">
+                            <img id="right-hand-image" class="uploaded-image" alt="Right hand preview">
+                            <button 
+                                type="button" 
+                                onclick="removeImage('right')" 
+                                class="remove-btn"
+                            >
+                                Remove
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Button -->
+                <div class="text-center">
+                    <button 
+                        id="submit-btn" 
+                        class="submit-btn"
+                        disabled
+                    >
+                        <span id="submit-text">Get My Reading</span>
+                        <span id="submit-loading" class="hidden">
+                            <svg class="animate-spin h-5 w-5 inline-block" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            Analyzing Your Palms...
+                        </span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 
+                ================================================================
+                RESULTS SECTION
+                ================================================================
+                This section displays the palmistry reading results
+                Initially hidden, shown after successful API call
+            -->
+            <div id="results-section" class="hidden mystical-card">
+                <h2 class="text-3xl font-semibold mb-6 text-center">Your Palmistry Reading</h2>
+                
+                <div id="reading-content" class="space-y-6">
+                    <!-- Reading sections will be dynamically inserted here -->
+                </div>
+
+                <div class="text-center mt-8">
+                    <button 
+                        onclick="resetForm()" 
+                        class="submit-btn"
+                    >
+                        Get Another Reading
+                    </button>
+                </div>
+            </div>
+
+            <!-- 
+                ================================================================
+                ERROR SECTION
+                ================================================================
+                Displays error messages if something goes wrong
+            -->
+            <div id="error-section" class="hidden mystical-card error-card">
+                <h3 class="text-2xl font-semibold mb-4 text-red-400">⚠️ Error</h3>
+                <p id="error-message" class="text-red-200"></p>
+                <button 
+                    onclick="resetForm()" 
+                    class="mt-4 submit-btn"
+                >
+                    Try Again
+                </button>
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="text-center mt-12 text-purple-300 text-sm">
+            <p>Powered by AI • For entertainment purposes only</p>
+        </footer>
+    </div>
+
+    <!-- 
+        ========================================================================
+        JAVASCRIPT
+        ========================================================================
+        All frontend logic is in a separate file for better organization
+        This keeps HTML clean and JavaScript maintainable
+    -->
+    <script src="/js/app.js"></script>
+</body>
+</html>
+
